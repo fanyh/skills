@@ -6,7 +6,19 @@
 |---|---|---|
 | [minds](./skills/minds/SKILL.md) | 决策辅助。派独立 planner 出方案、反对者攻击、仲裁者比较,产出 2–4 个带证据的候选方向 | 一件事有多种可能,或一种都没想出来 |
 | [plan-handoff](./skills/plan-handoff/SKILL.md) | 把讨论收束成 handoff:矛盾和混淆必须解决,边界由用户选补不补 | 方向已定,要交给执行者落地 |
-| [pipeline](./skills/pipeline/SKILL.md) | 输入需求文档或定稿 handoff,串行跑 plan → coding → review(答辩)→ 测试,各段各自产出、提交 | 要从需求无人值守跑到可交付 |
+| [pipeline](./skills/pipeline/SKILL.md) | SDD(spec-driven development)式开发流水线。以定稿 handoff 为规格,无人值守串行跑 plan → coding → review(答辩)→ 测试,各段由独立子 agent 执行、各自提交 | 要从需求无人值守跑到可交付 |
+
+## pipeline 是什么
+
+pipeline 是一条 SDD 式的开发流水线:先把需求定成规格,再按规格实现、审查、验收。规格就是定稿 handoff;输入还不是定稿 handoff 时,plan 段先把它收束成一份。
+
+- **规格先行**:从 coding 段起,handoff 是唯一输入。偏离 handoff 必须申报依据与代价;要动对外契约或意图就中止。
+- **段段隔离**:coder、reviewer、tester 各是一个新开的子 agent,不继承主会话上下文,段间只传 handoff 路径和提交范围。reviewer 没参与实现,只读代码提问,coder 答辩或修复。
+- **按规格验收**:能静态判定的验收项由 reviewer 读代码核对,其余交给测试段实跑。
+- **无人值守**:定稿 handoff 进来后不提问,一路跑到可交付;只有意图矛盾、缺了 agent 补不了的东西、或规格不可行时才停下。
+- **产出**:当前分支上的一串本地提交,按段可审(`S0..S1` 功能、`S1..S2` review 修复、`S2..HEAD` 测试),附待你裁决的清单。不 push,不改写已有提交。
+
+和典型 SDD 的区别:handoff 是这一次交付的规格,跑完即消费,不作为长期维护的 spec,代码也不随它同步演进。
 
 ## 怎么配合
 
