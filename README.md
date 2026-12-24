@@ -30,7 +30,7 @@ minds 的输入可以是一个观点、一份文档、一个或多个 git 提交
 ## 安装
 
 ```bash
-npx skills@latest add <github-user>/skills
+npx skills@latest add fanyh/skills
 ```
 
 或者克隆后跑 `scripts/link-skills.sh`,把 `skills/` 下的目录软链接到 `~/.claude/skills/` 和 `~/.agents/skills/`。Claude Code 只读前者;Codex、Gemini CLI 读后者;OpenCode 两个都读。只要其中一个就用 `SKILLS_DEST=<目录>` 指定,多个用 `:` 分隔。
