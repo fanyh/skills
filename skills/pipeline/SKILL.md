@@ -1,19 +1,22 @@
 ---
 name: pipeline
-description: 无人值守流水线:输入需求文档或定稿 handoff,串行跑 plan → coding → review → 测试,各段各自产出、提交,跑完并报告交付结论。用户要跑流水线,要从需求直接做出成品,或要求完整走 coding、review、测试时使用。
+description: 无人值守流水线:输入需求文档或定稿 handoff,串行跑 plan → coding → review → 测试 → 最终复审,跑完并报告交付结论。用户要跑流水线,要从需求直接做出成品,或要求完整走 coding、review、测试时使用。
 ---
 
-输入定稿 handoff 时,不确认、不提问,一路跑完并报告交付结论;输入其他内容时先跑 plan 段产出定稿 handoff,只有意图矛盾才停下等用户。结果偏了由用户决定:整体重写或自己接手;本 skill 不做中途纠偏。
+输入其他内容时先跑 plan 段产出定稿 handoff。全程不确认、不提问,一路跑完并报告交付结论,只在第 6 节列出的情况停下。结果偏了由用户决定:整体重写或自己接手;本 skill 不做中途纠偏。
 
-各段职责边界:plan 段把输入收束成定稿 handoff;coding 管代码正确、能启动;review 不启动工程、不跑端到端,靠读代码(必要时加与工程无关的独立代码,如 benchmark)指出问题,由 coder 修,不推给测试段;测试段是独立的一环,按项目的端到端或用例把功能跑通。
+各段职责边界:plan 段用 `spec` 把输入收束成定稿 handoff;coding 管代码正确、能启动;review 不启动工程、不跑端到端,靠读代码(必要时加与工程无关的独立代码,如 benchmark)指出问题,由 coder 修,不推给测试段;测试段是独立的一环,按项目的端到端或用例把功能跑通;最终复审只读,核对最终代码与 handoff 并给结论。
+
+三层复审各看各的:`spec` 核对 handoff 与需求原文;框架复审判断遗留问题是否影响落地;最终复审核对代码与 handoff。
 
 ## 参数
 
 | 参数 | 说明 |
 |---|---|
 | `input` | 输入:文件路径(需求文档、计划、handoff,任意格式)或一句话需求;省略则用工程根目录 `plan.md` |
+| `planner:<模型>` | plan 段模型 |
 | `coder:<模型>` | coding 段模型 |
-| `reviewer:<模型>` | review 段模型 |
+| `reviewer:<模型>` | review 段、框架复审、最终复审模型 |
 | `tester:<模型>` | 测试段模型 |
 
 模型参数优先于项目配置,都没有就继承当前会话模型。模型引用按运行环境的写法(如 OpenCode 的 `providerID/modelID`、Claude Code 的 `sonnet`/`opus`)。
@@ -31,10 +34,10 @@ description: 无人值守流水线:输入需求文档或定稿 handoff,串行跑
 | 开发流程 | coder 按 handoff 自行安排 |
 | 编码约束 | reviewer 不查第 5 项 |
 | 准则 skill(如 `ub-mode`) | 不加载;辩护格式去掉准则一项 |
-| 测试段(测试 skill 或测试方法) | 跳过第 4 节,输出注明"未跑测试段" |
+| 测试段(测试 skill 或测试方法) | 跳过第 4 节,输出注明"未跑测试段",仍做最终复审 |
 | 通知 skill | 不通知 |
 | 资源约束 | 按项目或全局规则,都没有就默认串行 |
-| 各段模型(coder / reviewer / tester) | 继承当前会话模型 |
+| 各段模型(planner / coder / reviewer / tester) | 继承当前会话模型 |
 
 下文的"启动""停止""通知"均指按项目配置执行;"功能提交""修复提交"等的类型前缀按项目提交规范。
 
@@ -43,30 +46,42 @@ description: 无人值守流水线:输入需求文档或定稿 handoff,串行跑
 1. 启动时已跟踪文件无未提交改动(`git status --short -uno` 为空),否则停止;暂停后继续不再检查。未跟踪文件一律不读、不动、不提交;例外:输入文件(只读)、本流水线自己产出的文件(plan 段的工作目录与 handoff、第 3 节的 benchmark)。
 2. 启动时记 `S0 = HEAD`。全程绝不 push,只追加提交,不 amend、rebase、reset。当前分支不得是受保护分支。
 3. 暂存只用 `git add <具体路径>`。提交按项目提交规范。
-4. coding、review、测试段每段用**新开的子 agent**,按该段的模型派出,**不继承主会话上下文**(如 Codex 的 `spawn_agent` 传 `fork_turns: none`);段间只传提交范围和 handoff 路径,不传推理过程。运行环境不能派出隔离的子 agent 时停止,说明原因。
+4. 每一段和每次复审都用**新开的子 agent**,按该段的模型派出,**不继承主会话上下文**(如 Codex 的 `spawn_agent` 传 `fork_turns: none`);段间只传提交范围和 handoff 路径,不传推理过程。运行环境不能派出隔离的子 agent 时停止,说明原因。
 5. 配置了准则 skill 时,每个子 agent 开工前加载并遵守;偏离 handoff 必须有依据。
 6. 资源约束、启停与日志按项目配置,所有子 agent 都遵守。
 7. 从 coding 段起,选定的 handoff 是唯一输入;多任务按其依赖顺序在 coding 段内完成。
 
 ## 1. plan
 
-输入是定稿 handoff(含 `状态:已确认` 一行,即 plan-handoff 的定稿)时跳过本段。否则主 agent 按 [references/planner.md](references/planner.md) 产出定稿 handoff。工作目录 `./docs/pipeline/<slug>/`,无写权限时按项目或全局规则约定的 handoff 目录下的 `pipeline/<slug>/`。
+输入是定稿 handoff(含 `状态:已确认` 一行,即 plan-handoff 的定稿)时跳过生成。否则派 plan 子 agent,按 [references/planner.md](references/planner.md) 执行 `spec` skill,给它输入、工作目录和项目配置路径。工作目录 `./docs/pipeline/<slug>/`,无写权限时按项目或全局规则约定的 handoff 目录下的 `pipeline/<slug>/`。
 
-本段由主 agent 执行,不派 planner 子 agent:双读和 minds 都要派子 agent,由主 agent 派最稳。
+`spec` 自己还要派子 agent。它在等这些子 agent 时可能先回一条中间消息,以带有 `planner.md`「返回」清单的回复为准,之前的不处理、不追问。运行环境不支持子 agent 再派子 agent 时(事先已知,或 plan 子 agent 回报派不出子 agent),由主 agent 按 `references/planner.md` 执行 `spec`。
 
-选定的 handoff 进入 coding,备选(如有)路径写入输出。
+回复是缺项清单时按第 6 节暂停;用户补齐后让 plan 子 agent 接着做。
+
+选定的 handoff 进入下一步,备选(如有)路径写入输出。
+
+### 框架复审
+
+只在选定的 handoff 有"遗留问题"一节时做;用户直接用 `spec` 产出的定稿没有这一节。派新开子 agent,按 [references/framework.md](references/framework.md) 执行,输入 handoff 路径和需求原文路径(取自"遗留问题"一节,输入本来就是定稿时同样如此)。
+
+- 全部不严重:进 coding,结论留给最终复审。
+- 有严重的:通知用户,本轮结束等裁决(见第 6 节)。用户回答后交给 plan 子 agent,按 `references/planner.md`「裁决后」处理,不能续接时新开;由主 agent 执行 `spec` 的环境里仍由主 agent 做。改完仍有遗留问题就再做一次框架复审,用户已裁决的不再提。
 
 ## 2. coding
 
 coder 新开,按 [references/coder.md](references/coder.md) 执行,输入 handoff 路径。
 
 - S1 起不来就不进 review。
-- coder 提交完记 `S1 = HEAD`。**保留其 `sessionID`**,直到 review 结束。
+- coder 回复"完成"后记 `S1 = HEAD`,保存偏离清单。**保留其 `sessionID`**,直到 review 结束。
+- 回复"缺项"按第 6 节暂停;回复"需动契约"或"不可行"按第 6 节中止。
 - 运行环境不能续接子 agent 时(如子 agent 跑完即返回),每次追问都新开 coder,输入 handoff 路径、`S0..HEAD`、当前问题与此前的问答原文;问答原文由主 agent 保存。
 
 ## 3. review(答辩,多轮)
 
-reviewer 新开,不得是 coder,按 [references/reviewer.md](references/reviewer.md) 执行,输入 handoff 路径与 `S0..S1`。reviewer 不改生产代码;两个 agent 由主 agent 转接(子 agent 间不直接对话),用 `sessionID` 追问;不能续接时按第 2 节的方式新开。
+reviewer 新开,不得是 coder,按 [references/reviewer.md](references/reviewer.md) 执行,输入 handoff 路径、`S0..S1` 与 coder 的偏离清单。reviewer 不改生产代码;两个 agent 由主 agent 转接(子 agent 间不直接对话),用 `sessionID` 追问;不能续接时按第 2 节的方式新开。
+
+reviewer 标为重大风险的问题走同样的流程和四种终态,另外在输出里单列;未修的作为已知风险传给测试段。
 
 **每个问题的流程**:
 1. reviewer 先问 coder 原因,原文转给 coder。
@@ -88,36 +103,40 @@ reviewer 新开,不得是 coder,按 [references/reviewer.md](references/reviewer
 
 ## 4. 测试段
 
-新开子 agent,在 `S2` 上按项目配置的测试段执行,第 3 节的动态验收清单作为必须覆盖的项:
+新开子 agent,在 `S2` 上按项目配置的测试段执行,第 3 节的动态验收清单作为必须覆盖的项,未修的重大风险作为已知风险一并告知:
 
 - **测试 skill**:执行它,传 `BASE = S0`、`START = S2` 与清单,并告知它由 pipeline 调用:不自己停止、不发通知。
 - **测试方法**:按配置写的方法执行(如启动后用浏览器工具逐条操作);发现的 bug、未覆盖项只报告,不改代码。
 
 测试段对动态验收清单逐项返回结果与依据;未覆盖的写明原因。
 
-其输出并入第 6 节。
+其输出交给第 5 节。
 
-## 5. 暂停、中止与通知
+## 5. 最终复审
+
+无论有没有测试段都做。主 agent 先在结束 `HEAD` 上按项目配置构建、启动一次,记录命令与判据结果,然后停止。再派新开、没参与前面各段的子 agent,按 [references/auditor.md](references/auditor.md) 执行,输入 handoff 路径、`S0`、结束 `HEAD`、项目配置路径、这次启动记录、coder 偏离清单、review 关闭输出与测试段报告原文、框架复审结论(如有)。
+
+它只报告,发现的问题不再回头修。返回的简报就是本次的交付结论;主 agent 原样转发,不改结论。返回后 `HEAD` 变了,结论作废,重做一次。
+
+## 6. 暂停、中止与通知
 
 - **暂停**:
-  - plan 段遇到意图矛盾:通知待确认项,本轮结束等用户;用户回答后按 `references/planner.md`「暂停」接着做。
+  - 框架复审判为严重:通知问题和各种理解的后果,本轮结束等用户;用户回答后按第 1 节接着做。
+  - plan 段缺项目配置:通知缺项清单,本轮结束等用户;用户说"继续"后按第 1 节接着做。
   - coding 段发现缺了 agent 不能自己补的东西(写明缺项清单),已提交批次与工作区原样保留,先停止,再通知缺项清单,本轮结束等用户。用户说"继续"后,主 agent 在同一会话里让 coder(`sessionID`)接着做;`S0`、`S1` 等仍在上下文中。
 - **中止**:handoff 不可行(写"不可行,原因 X")、需动对外契约或意图,或修到构建、启动不过且无法恢复。停止,写明原因,先停止再通知。
-- **结束**:先停止再通知一条简报。
+- **结束**:最终复审之后,先停止再通知,内容是它的简报(结论在最前,可压缩,不改结论)。
 - 阶段间不通知。需用户决定的事记入"待用户裁决"并继续。
 
-## 6. 输出
+## 7. 输出
 
-- plan 段(跑了时):选定的 handoff 路径;`select.md`(适配度比较过程,有 minds 时);备选 handoff 路径(如有)。结果偏了,损失大就换备选重跑 pipeline,损失小就在选定版上改。
-- `S0`、`S1`、`S2`、结束 `HEAD`;各段提交列表;已接受的偏离(依据、代价、准则条款)。
-- **交付证据**:主 agent 按 handoff 验收项和项目要求,以结束 `HEAD` 为准核对逐项结果与依据,列出阻塞原因或缺证项。`S2` 后有改动时,不得沿用已受影响的静态或动态验收结论;受影响项没有针对最终 `HEAD` 的复核证据就记为缺证。已有明确失败证据仍是阻塞,不能因缺少后续复核降为待验证。无关风格建议或已知存量问题只有在有依据说明与本次 handoff 和交付影响无关时才排除。
-- **交付结论**(正常结束时单列,只约束本次报告,不改变第 3 节的四种终态或第 5 节的暂停、中止):按以下优先级三选一。
-  1. **阻塞**:确认违反 handoff 验收,或有影响交付的未修缺陷、测试失败。
-  2. **待验证**:没有上述阻塞,但缺必要证据、影响不明,或必验项未跑;未配置测试段而动态验收清单非空也属于必验项未跑。
-  3. **可交付**:全部必验项均满足且证据完整。仅当 handoff 和项目都无测试要求、未配置测试段且动态验收清单为空时,纯静态验收可判可交付。
-- **待用户裁决**(单列):
+- **交付结论**:最终复审的简报(正常结束时)。
+- plan 段(跑了时):选定的 handoff 路径;`select.md`(适配度比较过程,有 minds 时);备选 handoff 路径(如有)。结果偏了,损失大就换备选重跑 pipeline,损失小就在选定版上改。plan 段跳过时注明"本次未核对需求原文"。
+- `S0`、`S1`、`S2`、结束 `HEAD`;各段提交列表;coder 偏离清单;已接受的偏离(依据、代价、准则条款)。
+- **待用户裁决**(单列,重大风险排最前):
   - 未修的 review 问题(位置、coder 原因、reviewer 建议);
-  - 测试段发现但未修的 bug、既有问题、未覆盖项(原因)。
+  - 测试段发现但未修的 bug、既有问题、未覆盖项(原因);
+  - 遗留问题及最终复审对它的结论。
 - 未跟踪的 benchmark 路径(如有)。
 - 分段审:`git diff S0..S1`(功能)、`S1..S2`(review)、`S2..HEAD`(测试);合成一个:`git reset --soft S0`。
 - 不 push。

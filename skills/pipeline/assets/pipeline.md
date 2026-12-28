@@ -17,4 +17,4 @@
 | 测试段 | <测试 skill 名(需接受 `BASE`、`START` 和必须覆盖清单);或测试方法(如 启动后用浏览器工具逐条验收)> |
 | 通知 skill | <skill 名> |
 | 资源约束 | <文档路径或章节> |
-| 各段模型 | <如 coder:`sonnet`,reviewer:`opus`,tester:`sonnet`> |
+| 各段模型 | <如 planner:`opus`,coder:`sonnet`,reviewer:`opus`,tester:`sonnet`> |
